@@ -1,0 +1,249 @@
+# version: "3.9"  # можно удалить, чтобы не было WARN
+
+x-kafka-base: &kafka-base
+  image: public.ecr.aws/bitnami/kafka:4.2
+  networks:
+    - kafka-net
+  restart: on-failure
+  environment:
+    - BITNAMI_DEBUG=true
+    - ALLOW_PLAINTEXT_LISTENER=yes
+
+    # KRaft (обязательно)
+    - KAFKA_CFG_PROCESS_ROLES=controller,broker
+    - KAFKA_CFG_LISTENERS=PLAINTEXT://:9092,CONTROLLER://:9093
+    - KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP=CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+    - KAFKA_CFG_CONTROLLER_LISTENER_NAMES=CONTROLLER
+    - KAFKA_CFG_INTER_BROKER_LISTENER_NAME=PLAINTEXT
+
+networks:
+  kafka-net:
+    driver: bridge
+    name: kafka-net
+
+volumes:
+  kafka1-data:
+  kafka2-data:
+  kafka3-data:
+  db-data:
+
+services:
+  kafka-1:
+    <<: *kafka-base
+    profiles: [single, cluster]
+    container_name: kafka-1
+    ports:
+      - "9092:9092"
+    volumes:
+      - kafka1-data:/bitnami/kafka
+    environment:
+      - KAFKA_KRAFT_CLUSTER_ID=MkU3OEVBNTcwNTJENDM2Qg
+      - KAFKA_CFG_PROCESS_ROLES=controller,broker
+      - KAFKA_CFG_NODE_ID=1
+      - KAFKA_CFG_CONTROLLER_QUORUM_BOOTSTRAP_SERVERS=${KAFKA_CONTROLLER_BOOTSTRAP_SERVERS:-kafka-1:9093}
+      - KAFKA_INITIAL_CONTROLLERS=${KAFKA_INITIAL_CONTROLLERS:-1@kafka-1:9093:bcdefghijklmnopqrstuvw}
+      - KAFKA_CFG_ADVERTISED_LISTENERS=PLAINTEXT://kafka-1:9092
+      - KAFKA_CFG_PROCESS_ROLES=controller,broker
+      - KAFKA_CFG_LISTENERS=PLAINTEXT://:9092,CONTROLLER://:9093
+      - KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP=CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      - KAFKA_CFG_CONTROLLER_LISTENER_NAMES=CONTROLLER
+      - KAFKA_CFG_INTER_BROKER_LISTENER_NAME=PLAINTEXT
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/bitnami/kafka/bin/kafka-topics.sh --bootstrap-server 127.0.0.1:9092 --list >/dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+
+  kafka-2:
+    <<: *kafka-base
+    profiles: [cluster]
+    container_name: kafka-2
+    volumes:
+      - kafka2-data:/bitnami/kafka
+    environment:
+      - KAFKA_KRAFT_CLUSTER_ID=MkU3OEVBNTcwNTJENDM2Qg
+      - KAFKA_CFG_PROCESS_ROLES=controller,broker
+      - KAFKA_CFG_NODE_ID=2
+      - KAFKA_CFG_CONTROLLER_QUORUM_BOOTSTRAP_SERVERS=kafka-1:9093,kafka-2:9093,kafka-3:9093
+      - KAFKA_INITIAL_CONTROLLERS=1@kafka-1:9093:bcdefghijklmnopqrstuvw,2@kafka-2:9093:cdefghijklmnopqrstuvwx,3@kafka-3:9093:defghijklmnopqrstuvwxy
+      - KAFKA_CFG_ADVERTISED_LISTENERS=PLAINTEXT://kafka-2:9092
+      - KAFKA_CFG_PROCESS_ROLES=controller,broker
+      - KAFKA_CFG_LISTENERS=PLAINTEXT://:9092,CONTROLLER://:9093
+      - KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP=CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      - KAFKA_CFG_CONTROLLER_LISTENER_NAMES=CONTROLLER
+      - KAFKA_CFG_INTER_BROKER_LISTENER_NAME=PLAINTEXT
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/bitnami/kafka/bin/kafka-topics.sh --bootstrap-server 127.0.0.1:9092 --list >/dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+
+  kafka-3:
+    <<: *kafka-base
+    profiles: [cluster]
+    container_name: kafka-3
+    volumes:
+      - kafka3-data:/bitnami/kafka
+    environment:
+      - KAFKA_KRAFT_CLUSTER_ID=MkU3OEVBNTcwNTJENDM2Qg
+      - KAFKA_CFG_PROCESS_ROLES=controller,broker
+      - KAFKA_CFG_NODE_ID=3
+      - KAFKA_CFG_CONTROLLER_QUORUM_BOOTSTRAP_SERVERS=kafka-1:9093,kafka-2:9093,kafka-3:9093
+      - KAFKA_INITIAL_CONTROLLERS=1@kafka-1:9093:bcdefghijklmnopqrstuvw,2@kafka-2:9093:cdefghijklmnopqrstuvwx,3@kafka-3:9093:defghijklmnopqrstuvwxy
+      - KAFKA_CFG_ADVERTISED_LISTENERS=PLAINTEXT://kafka-3:9092
+      - KAFKA_CFG_PROCESS_ROLES=controller,broker
+      - KAFKA_CFG_LISTENERS=PLAINTEXT://:9092,CONTROLLER://:9093
+      - KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP=CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      - KAFKA_CFG_CONTROLLER_LISTENER_NAMES=CONTROLLER
+      - KAFKA_CFG_INTER_BROKER_LISTENER_NAME=PLAINTEXT
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/bitnami/kafka/bin/kafka-topics.sh --bootstrap-server 127.0.0.1:9092 --list >/dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+
+  kafka-init:
+    build: ./backend/services/kafka_init
+    profiles: [single, cluster]
+    container_name: kafka-init
+    networks:
+      - kafka-net
+    environment:
+      - KAFKA_BOOTSTRAP_SERVERS=${KAFKA_BOOTSTRAP_SERVERS:-kafka-1:9092}
+      - KAFKA_MODE=${KAFKA_MODE:-single}
+    depends_on:
+      kafka-1:
+        condition: service_healthy
+    restart: "no"
+
+  producer-1:
+    build:
+      context: ./backend
+      dockerfile: ./services/producer/Dockerfile
+    profiles: [single, cluster]
+    container_name: producer-1
+    networks:
+      - kafka-net
+    environment:
+      - KAFKA_BOOTSTRAP_SERVERS=${KAFKA_BOOTSTRAP_SERVERS:-kafka-1:9092}
+      - KAFKA_MODE=${KAFKA_MODE:-single}
+      - CLIENT_ID=producer-1
+      - PRODUCER_SEED=42
+      - SPEED_MODE=${SPEED_MODE:-fixed}
+      - SLEEP_MS=${SLEEP_MS:-100}
+      - SLEEP_MS_MIN=${SLEEP_MS_MIN:-50}
+      - SLEEP_MS_MAX=${SLEEP_MS_MAX:-200}
+      - DATA_PATH=/app/data/transactions.parquet
+    volumes:
+      - ./backend/data:/app/data:ro
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  producer-2:
+    build:
+      context: ./backend
+      dockerfile: ./services/producer/Dockerfile
+    profiles: [single, cluster]
+    container_name: producer-2
+    networks:
+      - kafka-net
+    environment:
+      - KAFKA_BOOTSTRAP_SERVERS=${KAFKA_BOOTSTRAP_SERVERS:-kafka-1:9092}
+      - KAFKA_MODE=${KAFKA_MODE:-single}
+      - CLIENT_ID=producer-2
+      - PRODUCER_SEED=123
+      - SPEED_MODE=${SPEED_MODE:-random}
+      - SLEEP_MS=${SLEEP_MS:-100}
+      - SLEEP_MS_MIN=${SLEEP_MS_MIN:-100}
+      - SLEEP_MS_MAX=${SLEEP_MS_MAX:-500}
+      - DATA_PATH=/app/data/transactions.parquet
+    volumes:
+      - ./backend/data:/app/data:ro
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  data-processor:
+    build:
+      context: ./backend
+      dockerfile: ./services/data_processor/Dockerfile
+    profiles: [single, cluster]
+    container_name: data-processor
+    networks:
+      - kafka-net
+    environment:
+      - KAFKA_BOOTSTRAP_SERVERS=${KAFKA_BOOTSTRAP_SERVERS:-kafka-1:9092}
+      - KAFKA_MODE=${KAFKA_MODE:-single}
+      - CONSUMER_GROUP_ID=data-processor-group
+      - DB_PATH=/app/db/pipeline.db
+    volumes:
+      - db-data:/app/db
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  ml-consumer:
+    build:
+      context: ./backend
+      dockerfile: ./services/ml_consumer/Dockerfile
+    profiles: [single, cluster]
+    container_name: ml-consumer
+    networks:
+      - kafka-net
+    environment:
+      - KAFKA_BOOTSTRAP_SERVERS=${KAFKA_BOOTSTRAP_SERVERS:-kafka-1:9092}
+      - KAFKA_MODE=${KAFKA_MODE:-single}
+      - CONSUMER_GROUP_ID=ml-consumer-group
+      - DB_PATH=/app/db/pipeline.db
+      - MODEL_PATH=/app/artifacts/model.joblib
+      - ALERT_THRESHOLD=${ALERT_THRESHOLD:-0.7}
+    volumes:
+      - db-data:/app/db
+      - ./backend/artifacts:/app/artifacts:ro
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  viz-consumer:
+    build:
+      context: ./backend
+      dockerfile: ./services/viz_consumer/Dockerfile
+    profiles: [single, cluster]
+    container_name: viz-consumer
+    networks:
+      - kafka-net
+    environment:
+      - KAFKA_BOOTSTRAP_SERVERS=${KAFKA_BOOTSTRAP_SERVERS:-kafka-1:9092}
+      - KAFKA_MODE=${KAFKA_MODE:-single}
+      - CONSUMER_GROUP_ID=viz-consumer-group
+      - DB_PATH=/app/db/pipeline.db
+    volumes:
+      - db-data:/app/db
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    profiles: [single, cluster]
+    container_name: frontend
+    networks:
+      - kafka-net
+    ports:
+      - "8501:8501"
+    environment:
+      - DB_PATH=/app/db/pipeline.db
+    volumes:
+      - db-data:/app/db
+    depends_on:
+      - kafka-init
+    restart: unless-stopped
